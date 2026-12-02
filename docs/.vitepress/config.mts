@@ -366,16 +366,10 @@ function readImageDimensions(imagePath: string) {
 
   try {
     const buffer = fs.readFileSync(imagePath)
-    const ext = path.extname(imagePath).toLowerCase()
-    if (ext === '.png') {
-      dimensions = readPngDimensions(buffer)
-    } else if (ext === '.jpg' || ext === '.jpeg') {
-      dimensions = readJpegDimensions(buffer)
-    } else if (ext === '.gif') {
-      dimensions = readGifDimensions(buffer)
-    } else if (ext === '.webp') {
-      dimensions = readWebpDimensions(buffer)
-    }
+    // Some documentation images have a .png extension but contain JPEG data.
+    // Read the signature so those images also reserve space before loading.
+    dimensions = readPngDimensions(buffer) || readJpegDimensions(buffer) ||
+      readGifDimensions(buffer) || readWebpDimensions(buffer)
   } catch {
     dimensions = null
   }
@@ -405,6 +399,8 @@ function resolveLocalImagePath(markdownId: string, src: string) {
 }
 
 function addImageDimensionsToTag(tag: string, markdownId: string) {
+  // Legacy tags sometimes omit the space between src and style/size attributes.
+  tag = tag.replace(/(["'])(?=(?:style|width|height)\s*=)/gi, '$1 ')
   if (hasAttribute(tag, 'width') && hasAttribute(tag, 'height')) {
     return reserveImageAspectRatio(tag)
   }
@@ -694,6 +690,12 @@ export default defineConfig({
     config: (md) => {
       md.use(docModuleBlockPlugin)
       md.use(mathjax3)
+      const renderImage = md.renderer.rules.image!
+      md.renderer.rules.image = (tokens, index, options, env, renderer) => {
+        const tag = renderImage(tokens, index, options, env, renderer)
+        const markdownPath = env.realPath || env.path
+        return markdownPath ? addImageDimensionsToTag(tag, markdownPath) : tag
+      }
     }
   },
   themeConfig: {
